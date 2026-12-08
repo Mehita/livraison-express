@@ -28,6 +28,7 @@ from enum import Enum
 from typing import Any
 
 from .entities import FEATURE_COLUMNS, TARGET_COLUMN
+from .exceptions import DomainError
 
 Record = Mapping[str, Any]
 
@@ -117,6 +118,14 @@ class DataQualityReport:
                 f"({violation.count} ligne(s), première : {violation.first_row})"
             )
         return "\n".join(lines)
+
+
+class InvalidTrainingDataError(DomainError):
+    """Les données d'entraînement ont au moins une violation bloquante : on n'entraîne pas."""
+
+    def __init__(self, report: DataQualityReport) -> None:
+        super().__init__(f"Données d'entraînement refusées.\n{report.summary()}")
+        self.report = report
 
 
 def _is_missing(value: Any) -> bool:
