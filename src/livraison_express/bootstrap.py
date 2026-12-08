@@ -34,6 +34,7 @@ from .domain.predictor import EligibilityPredictor
 from .infrastructure.dev.in_memory_model_repository import FileModelRepository
 from .infrastructure.dev.in_memory_order_store import InMemoryOrderStore
 from .infrastructure.dev.synthetic_orders import generate_labeled_orders
+from .infrastructure.mongo.mongo_labeled_orders import MongoLabeledOrders
 from .infrastructure.mongo.mongo_order_store import MongoOrderStore
 from .infrastructure.sqlite.sqlite_order_store import SqliteOrderStore
 
@@ -97,6 +98,23 @@ def _build_order_store(settings: Settings) -> OrderStore:
         return InMemoryOrderStore()
     return SqliteOrderStore(settings.order_store_dsn)
 
+
+# Collection alimentée par l'ETL : l'historique des commandes avec leur résultat (ADR-0004)
+TRAINING_ORDERS = "orders"
+
+
+def build_training_source(settings: Settings):
+    """Where training reads its examples: the analytical MongoDB, else synthetic orders.
+
+    Returns the `load_orders` callable of `TrainEligibilityModel`. A MongoDB DSN means a real
+    history to learn from (checked for quality before use); without one, the notebook's
+    synthetic generator keeps local work and the tests independent of any database.
+    """
+    if settings.order_store_dsn.startswith("mongodb"):
+        return MongoLabeledOrders.from_dsn(settings.order_store_dsn, collection=TRAINING_ORDERS)
+    return generate_labeled_orders
+
+
 def build_container(settings: Settings | None = None) -> Container:
     """Build the object graph. Tests pass their own `settings`."""
     settings = settings or get_settings()
@@ -109,7 +127,7 @@ def build_container(settings: Settings | None = None) -> Container:
         collect_order=CollectOrder(order_store),
         train_model=TrainEligibilityModel(
             model_repository,
-            load_orders=generate_labeled_orders,
+            load_orders=build_training_source(settings),
             model_version=settings.model_version,
         ),
     )
