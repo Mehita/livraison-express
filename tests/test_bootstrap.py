@@ -6,11 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from livraison_express.bootstrap import build_container
+from livraison_express.bootstrap import build_container, build_training_source
 from livraison_express.config import Settings
 from livraison_express.domain.entities import OrderFeatures
 from livraison_express.domain.exceptions import ModelNotAvailableError
 from livraison_express.infrastructure.dev.in_memory_order_store import InMemoryOrderStore
+from livraison_express.infrastructure.dev.synthetic_orders import generate_labeled_orders
+from livraison_express.infrastructure.mongo.mongo_labeled_orders import MongoLabeledOrders
 from livraison_express.infrastructure.mongo.mongo_order_store import MongoOrderStore
 from livraison_express.infrastructure.sqlite.sqlite_order_store import SqliteOrderStore
 
@@ -88,3 +90,22 @@ def test_an_explicit_mongodb_dsn_wins_even_in_the_test_environment(tmp_path: Pat
     )
 
     assert isinstance(build_container(settings).order_store, MongoOrderStore)
+
+
+def test_training_reads_synthetic_orders_without_mongodb(tmp_path: Path) -> None:
+    """No MongoDB DSN: local work and the tests keep the notebook's generator."""
+    source = build_training_source(_settings(tmp_path, "local"))
+
+    assert source is generate_labeled_orders
+
+
+def test_training_reads_the_etl_collection_with_a_mongodb_dsn(tmp_path: Path) -> None:
+    """With MongoDB, training learns from `orders`, never from what the API collected."""
+    settings = _settings(tmp_path, "local").model_copy(
+        update={"order_store_dsn": "mongodb://localhost:1/livraison_express"}
+    )
+
+    source = build_training_source(settings)
+
+    assert isinstance(source, MongoLabeledOrders)
+    assert source._orders.name == "orders"
